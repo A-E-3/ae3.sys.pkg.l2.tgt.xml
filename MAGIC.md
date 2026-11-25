@@ -270,17 +270,19 @@ comment) so a directory-shaped merge entry actually replaces on collision instea
 
 **The `data-table`/`data-form`/`data-view` layout names never reach `show.xsl.tpl` literally — a
 JS-level rename happens first, confirmed by reading the transformation helpers.**
-`ae3.sys.l2.tgt.xml/resources/lib/ae3.l2.xml/helper/Make*ReplyFn.js` rewrites `attributes.layout`
-before producing XML: `MakeDataTableReplyFn.js:72` sets it to `"list"` (content wrapped in
+`/Volumes/workspace/myx/acm-cvs/sys-current/resources/lib/ae3.l2.xml/helper/Make*ReplyFn.js` rewrites `attributes.layout`
+before producing XML: `MakeDataTableReplyFn.js:70` sets it to `"list"` (content wrapped in
 `<list>`, or the reply's own `layout.rootName`, with `<columns>`/`<item>` children),
-`MakeDataFormReplyFn.js:51` sets it to `"form"`, `MakeDataViewReplyFn.js:46` sets it to `"view"`;
-`MakeSelectViewReplyFn.js:49` (`"select-view"`) and `MakeSequenceReplyFn.js:48` (`"sequence"`)
+`MakeDataFormReplyFn.js:49` sets it to `"form"`, `MakeDataViewReplyFn.js:46` sets it to `"view"`;
+`MakeSelectViewReplyFn.js:47` (`"select-view"`) and `MakeSequenceReplyFn.js:46` (`"sequence"`)
 leave the name unchanged. Every one of these replies is then served with
 `xsl: "/!/skin/skin-standard-xml/show.xsl"` — so this stylesheet's own
 `*[@layout='list'|'form'|'view'|'select-view'|'sequence'|'formatted'|'rows'|'message']` templates
 are the real rendering path for every `data-*` layout a caller (e.g. NDSS) sends. Grepping this
 stylesheet for the literal string `"data-table"`/`"data-form"`/`"data-view"` will never match —
 those names only ever exist on the JS-reply side, before this rename runs.
+
+Corrected 2026-11-24 by `keeper-ae3`: the four line numbers in the paragraph above were wrong. `attributes.layout` is assigned at `MakeDataTableReplyFn.js:70`, `MakeDataFormReplyFn.js:49`, `MakeSelectViewReplyFn.js:47` and `MakeSequenceReplyFn.js:46`, and each recorded figure — `:72`, `:51`, `:49` and `:48` — is the second line below its assignment. The `MakeDataViewReplyFn.js:46` figure and the five `xsl` lines were re-read and hold. The helper path above resolves only inside a packages folder. One is `/Volumes/workspace/myx/ae3-share/ae3-distro/common/packages-all/`, whose 21 files in that folder are identical to `/Volumes/workspace/myx/acm-cvs/sys-current/resources/lib/ae3.l2.xml/helper/`'s.
 
 **Open, unresolved: a genuinely invalid nested test-content shape triggers unbounded recursive
 template expansion and a real `OutOfMemoryError`; root cause not fully isolated.** Building test
@@ -691,25 +693,31 @@ no-namespace too, the undeclarations are gone as unnecessary, and all five eleme
 
 ## The three live `ae3/txt` call sites ask for a member it does not export
 
-Three live helper call sites ask `ae3/txt` for a member it does not export, and the same member is missing from every sibling module. Measured 2026-11-09 by reading source.
+Three live helper call sites ask `ae3/txt` for a member it does not export, and the same member is missing from every sibling module. Measured 2026-11-09 by reading source, and re-measured 2026-11-24.
 
-`/Volumes/workspace/myx/acm-cvs/sys-current/resources/lib/ae3/txt.js`, 33 lines, exports exactly four members: `makeDataTableText`, `makeDataTableBinary`, `makeDataTableMessage` and `makeDataTableReply`, each delegating to `csv.js`. It exports no `makeDataViewReply`.
+`/Volumes/workspace/myx/acm-cvs/sys-current/resources/lib/ae3/txt.js`, 33 lines and 958 bytes, exports exactly four members: `makeDataTableText`, `makeDataTableBinary`, `makeDataTableMessage` and `makeDataTableReply`, each delegating to `csv.js`. It exports no `makeDataViewReply`.
 
-The call sites that reach for it, all in `/Volumes/workspace/myx/acm-cvs/sys-current/resources/lib/ae3.l2.xml/helper/`:
+The three `txt` arms that reach for it, all in `/Volumes/workspace/myx/acm-cvs/sys-current/resources/lib/ae3.l2.xml/helper/`:
 
-- `MakeSelectViewReplyFn.js:33` calls `require("ae3/txt").makeDataViewReply` behind the `if(query?.parameters.___output){` guard at `:26`.
-- `MakeSequenceReplyFn.js:32` does the same behind `:25`.
-- `MakeDataFormReplyFn.js:35` does the same behind `:28`.
+- `MakeSelectViewReplyFn.js:31` calls `require("ae3/txt").makeDataViewReply` behind the `if(query?.parameters.___output){` guard at `:26`.
+- `MakeSequenceReplyFn.js:30` does the same behind `:25`.
+- `MakeDataFormReplyFn.js:33` does the same behind `:28`.
 
-The control sits beside them. `MakeDataTableReplyFn.js:52` requires `makeDataTableReply`, which `txt.js` does export.
+Each of those three switches carries an `xls` arm above the `txt` one and a `pdf` arm below it, so a `txt` line sits two above its `pdf` line. The earlier figures for this paragraph, 33, 32 and 35, were the `pdf` arms of those same three switches.
+
+The control sits beside them. `MakeDataTableReplyFn.js:50` requires `makeDataTableReply` on the `txt` arm, which `txt.js` does export. The earlier figure, `:52`, was that switch's `pdf` arm.
+
+A fourth `makeDataViewReply` line is unreachable rather than broken. `MakeDocumentationReplyFn.js:24` sits one line below the `throw "No XLS support for 'documentation' layout.";` at `:23`, inside the same `if(query?.parameters.___output === "xls"){` block, so nothing reaches it.
 
 One further site is dead rather than broken. `MakeMessageReplyFn.js:54` requires `makeMessageReply`, and its whole block is behind the literal `if(false && query?.parameters.___output){` at `:47`.
 
 The gap is wider than `txt.js`. `makeDataViewReply` occurs 0 times in `xls.js`, `pdf.js`, `html.js`, `csv.js` and `txt.js`, while 10 lines across `MakeDataFormReplyFn.js`, `MakeSelectViewReplyFn.js`, `MakeSequenceReplyFn.js` and `MakeDocumentationReplyFn.js` call it on those three targets. So a repair aimed at `txt.js` alone would leave the xls and pdf legs of the same switch equally broken.
 
-The seven copies of both scripts in the place are md5-identical (`txt.js` `5f286fdf9e686c2246d9688d3bdb040e` at 958 bytes, `csv.js` `ca97da603c4cdfe93d71943db00b8359` at 3,961 bytes), so no checkout holds a corrected version to pull.
+The seven copies of both scripts in the place are md5-identical: `txt.js` `5f286fdf9e686c2246d9688d3bdb040e` at 958 bytes, and `csv.js` `ca97da603c4cdfe93d71943db00b8359` at 3,961 bytes, the latter present in all seven of those folders. So no checkout holds a corrected version to pull.
 
 This is a reading, not a run. Each call sits behind a `___output` request parameter and no such request was made, so which of these branches a live server reaches is unmeasured. Whether the repair belongs here or in the five modules is a design question, and it is with `magic-coordinator`.
+
+Provenance: the three `txt` arm line numbers, the control's line and the unreachable fourth arm were corrected on 2026-11-24 between 17:44 and 17:50 +0200. The probe ran over both copies of the folder, the axiom's and this project's, and `diff -rq` reports the two identical.
 
 ## Symlinks in this project (measured 2026-11-10)
 
@@ -736,9 +744,11 @@ A bounded probe over the 18 modules in `/Volumes/workspace/myx/acm-cvs/sys-curre
 
 A JavaScriptCore control answers the language rule, not AE3's engine. A function reading an undeclared `name` gives `ReferenceError: Can't find variable: name`. The same function with `const name = "data"` returns `data.txt`. A sibling function still fails after another function declares the variable locally. AE3's ECMA dialect is a different engine, so whether its global scope supplies a `name` is unmeasured here, and `ae3.js` defines no such global.
 
-Reaching `txt.js:24` needs the export gap repaired first, since `MakeDataTableReplyFn.js:52` is the only live caller of an exported member, and it asks for `makeDataTableReply`. Three helpers ask for `makeDataViewReply`, which `txt.js` does not export. `makeDataTableMessage` has no caller outside `txt.js`'s own export table, and `csv.js`'s `makeDataTableMessage` has none at all.
+Reaching `txt.js:24` needs the export gap repaired first, since `MakeDataTableReplyFn.js:50` is the only live caller of an exported member, and it asks for `makeDataTableReply`. Three helpers ask for `makeDataViewReply`, which `txt.js` does not export. `makeDataTableMessage` has no caller outside `txt.js`'s own export table, and `csv.js`'s `makeDataTableMessage` has none at all.
 
 This is a reading, not a run. No `.txt` download was requested.
+
+Corrected 2026-11-24 by `keeper-ae3`: the line number in the last paragraph above was wrong. `require("ae3/txt").makeDataTableReply` stands on that switch's `txt` arm at `:50`; the recorded `:52` is its `pdf` arm. Every other figure in this section was re-read and holds: the two `name` reads at `txt.js:15` and `:24` against 0 declarations in its 33 lines, the `csv.js` declaration at `:73` inside `:72` to `:149` against its reads at `:160`, `:161` and `:170`, the `pdf.js:78` and `html.js:169` declarations, and the six `xls.js` declarations at `:66`, `:247`, `:414`, `:422`, `:430` and `:436`.
 
 ## `skin-standard-xml/show.xsl.tpl` holds two live parse stops and removing the one at `:242` yields an unscrollable page
 
@@ -752,3 +762,280 @@ File: `/Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.xml/ae3-packages/ae3.sys.l2.tgt
 - That page cannot scroll. The branch's style block at `:210-221` sets `height:100%` and `overflow:hidden` on `BODY#body`, so with 3109 px of content in `.pg-main` the document height stays 768 and `window.scrollTo(0,500)` leaves `scrollY` at 0. The same page with that one block replaced by a comment scrolls to 500 and reports `docScrollHeight=3194`.
 - The deployed asset is this template: the served `!/skin/skin-standard-xml/show.xsl` (200, 91 450 bytes) equals the source template once whitespace inside tags is normalised, 91 157 bytes against 91 157. The control, `showAuth.xsl.tpl`, differs under the same normalisation.
 - A guest cannot reach this page on `ndss002.ndm9.xyz`: `/`, `/?ae3=r` and `/?ae3=true` each answer 922 bytes with 0 `.pg-root`, while the asset itself answers 200. So a browser load of the shell branch needs a locally served or locally rendered page, which is how these measurements were taken.
+
+Changed since: read 2026-11-24 18:24 +0200, and the working tree no longer holds the file these figures describe. They describe md5 `0d37ed9093d014306b2b056483c7786a`, which is the index's copy now.
+
+- The working tree's `/Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.xml/ae3-packages/ae3.sys.l2.tgt.xml/resources/skin/skin-standard-xml/show.xsl.tpl` is 2665 lines and md5 `cfeee5c7948b464b72638beadd839214`, mtime `2026-11-24 02:43:46`. `git diff` against the index reads 13 lines added and 2 removed.
+- Two `window.stop` calls stand, not three: `:207` and `:270`. The stop at `:242`, the one this heading is about, is gone, and `:270` sits inside the `if(false)` block opened at `:255`.
+- The branch's own style block gained a flex column. `HTML#html, BODY#body` at `:212` still sets `height:100%` and `overflow:hidden`, and `#body > .pg-root .pg-main` at `:229` to `:232` adds `min-height:0` and `overflow:auto`. Whether the page scrolls under those rules was not re-measured.
+- The cover's `cssText` at `:237` reads `position:relative;flex:0 0 auto;width:100%;height:1.833em;min-height:22px;background-color:#aaa;overflow:hidden`, where it read `position:absolute;...;height:100%;...` before.
+- So the two browser conclusions above hold for md5 `0d37...` alone. Which page the working tree renders was not re-run, and this block claims nothing about it.
+- The devel copy is byte-identical to neither. `/Users/myx/Workspaces/ws-myx.ae3-devel/source/ae3/ae3.sys.pkg.l2.tgt.xml/ae3-packages/ae3.sys.l2.tgt.xml/resources/skin/skin-standard-xml/show.xsl.tpl` is 2653 lines and md5 `e036074541104790ff4971d23cd99880`, `HEAD`'s own content, at mtime `2026-11-20 19:48:10`.
+
+## `show.xsl.tpl` differs between `HEAD` and the working tree, and the section above describes the pre-commit content
+
+Read 2026-11-17 10:11 to 10:21 +0200, in `/Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.xml`.
+
+- `943a69a`, `2026-11-17 08:58:10 +0200`, author `Alex Kharichev <myx@myx.nz>`, subject `* no window.stop()`, removes one line at `@@ -239,7 +239,6 @@`. The removed line is `window.stop ? window.stop() : document.close();`.
+- `HEAD` and `origin/master` are both `943a69a`, 0 commits apart, so the removal is pushed rather than local.
+- `HEAD`'s copy of `ae3-packages/ae3.sys.l2.tgt.xml/resources/skin/skin-standard-xml/show.xsl.tpl` is 2653 lines with 2 `window.stop` calls, at lines 207 and 258, md5 `e036074541104790ff4971d23cd99880`.
+- The working tree's copy is 2654 lines with 3 calls, at 207, 242 and 259, md5 `0d37ed9093d014306b2b056483c7786a`, mtime `2026-11-17 09:10:47`. That md5 is `HEAD~1`'s own, and `git status --short` reports ` M` on the file.
+- The section above names that same md5 and the same 2654 lines, so it describes the content the commit removed. Its heading argues that removing the stop at `:242` yields an unscrollable page, and the commit that carries it removes that stop.
+- The three built copies and the `ws-myx.ae3-devel` checkout still hold md5 `0d37ed9093d014306b2b056483c7786a` with 3 calls. The built copies carry mtime `2026-09-01 14:58:23`, so no rebuild has run since.
+
+Which side is the ruling is the human-owner's to say. This section records the disagreement and settles neither side.
+
+Read again 2026-11-17 11:43 +0200 in the same checkout, after the ruling of 09:06 the same day.
+
+- The disagreement above is settled by that ruling: the stop at `:242` stays, the working tree's restored copy is the correct one, and the section before this one stands as it is written.
+- Re-measured: the working tree's copy is still 2654 lines with 3 calls at 207, 242 and 259, md5 `0d37ed9093d014306b2b056483c7786a`, mtime `2026-11-17 09:10:47`, and `git show HEAD~1:` reproduces those bytes line for line.
+- Re-measured: `HEAD`, `master` and `origin/master` are all `943a69a`, 0 commits apart.
+- Also measured this pass: `acm-cvs/sys-current`, `ws-myx.ae3-devel/source/ae3` and `ws-2017/myx-work/source/ae3` each hold the same 2654 lines and md5, at mtimes `2026-09-01 14:58:23`, `2026-09-01 20:01:01` and `2026-09-01 20:01:01`.
+- `task-20261116T1605Z` records that the project copy is the input a build reads, and the distro, axiom and release copies are its output. The restoration is uncommitted, so a build of this checkout carries the stop at `:242` today, while a fresh clone or any checkout of `943a69a` gets 2653 lines and no stop at `:242`.
+
+Changed since: read 2026-11-24 18:24 to 18:28 +0200, same checkout. Four readings above no longer hold.
+
+- `943a69a` is still `HEAD`, and `origin/master` is still `943a69a`, 0 commits apart.
+- The working tree's `/Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.xml/ae3-packages/ae3.sys.l2.tgt.xml/resources/skin/skin-standard-xml/show.xsl.tpl` is now 2665 lines with 2 `window.stop` calls at `:207` and `:270`, md5 `cfeee5c7948b464b72638beadd839214`, mtime `2026-11-24 02:43:46`.
+- md5 `0d37ed9093d014306b2b056483c7786a` is now the index's copy, not the working tree's. `git status --short` reports `MM` on the file, the restoration is staged as 1 line added against `HEAD`, and the working tree carries 13 lines added and 2 removed against the index.
+- The `ws-myx.ae3-devel` checkout no longer holds it. `/Users/myx/Workspaces/ws-myx.ae3-devel/source/ae3/ae3.sys.pkg.l2.tgt.xml/ae3-packages/ae3.sys.l2.tgt.xml/resources/skin/skin-standard-xml/show.xsl.tpl` is 2653 lines, md5 `e036074541104790ff4971d23cd99880`, 2 calls, at mtime `2026-11-20 19:48:10` — `HEAD`'s content, not `HEAD~1`'s.
+- The four built copies still hold md5 `0d37ed9093d014306b2b056483c7786a` with 2654 lines and 3 calls, but at mtime `2026-11-17 09:10:47`, not the `2026-09-01 14:58:23` recorded above. They are `acm-cvs/sys-current`, `acm-cvs/sys-release`, `ae3-share/ae3-distro/common/packages-all/ae3.sys.l2.tgt.xml` and `ae3-share/ae3-distro/common/ae3-data`.
+- `/Volumes/ws-2017/myx-work/source/ae3/ae3.sys.pkg.l2.tgt.xml/ae3-packages/ae3.sys.l2.tgt.xml/resources/skin/skin-standard-xml/show.xsl.tpl` still holds md5 `0d37ed9093d014306b2b056483c7786a`, 2654 lines, 3 calls, mtime `2026-09-01 20:01:01`.
+
+So the section above is right that a build of this checkout carries the stop at `:242` — the index holds it — and wrong that the working tree does. Since 2026-11-24 02:43 the working tree carries neither that stop nor the full-viewport cover, and the devel checkout has moved to `HEAD`'s content.
+
+## The axiom's ae3.l2.xml nests three real directories deep (measured 2026-11-18)
+
+The axiom's `ae3.l2.xml` is three real directories deep, and the third holds an older generation of the same module. Read-only survey, 2026-11-18 13:50 to 14:19 +0200. No build ran and no server ran.
+
+`/Volumes/workspace/myx/acm-cvs/sys-current/resources/lib/ae3.l2.xml` holds an `ae3.l2.xml` folder, and that one holds a third. All three are real directories. `find /Volumes/workspace/myx/acm-cvs/sys-current -type l` returns 0. `find` with that same `-type l` filter, run over `/Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.xml`, reports that project's own self-link, so the filter can report a link. The same walk without the type filter reaches 12 511 entries: 1347 directories and 11 164 files.
+
+That corrects two sentences of "Symlinks in this project (measured 2026-11-10)" above. The axiom's 49 self-links are no longer there, and the 83 `ae3*` directories of the place hold 2 links rather than 1. The project's own link is still there, and so is the record of when it arrived.
+
+- Each level's own files number 24, 24 and 23. Counted beneath each level: 71, then 47, then 23.
+- Level 2 is a byte-identical duplicate of level 1, with no addition of its own.
+- Level 1 held 4 entries when the section above measured it on 2026-11-10, and it holds 5 now. The entry that arrived is the nested folder. So the axiom's own nesting is later than that measurement.
+- Level 3 differs from level 1 in three places. Two files differ, and `helper/InternMakeLoginOptionsFn.js` is absent.
+- `acm-cvs/sys-release` holds the same three levels, at the same 71, 47 and 23.
+- The staged `ae3-share/ae3-distro/common/ae3-data/resources/lib/ae3.l2.xml` holds them too, at the same counts.
+- Level-1 directory mtimes are `2026-11-12 15:00` in `sys-current` and `2026-11-12 15:01` in `sys-release`. Every level-2 and level-3 directory under them reads `2026-11-18 08:57`, while the files inside keep `2026-09-01 15:20`.
+
+The shape belongs to one module, and it does not recur. That was measured on 2026-11-18 14:44 to 14:54 +0200, over the same read-only trees.
+
+- The place holds 83 top-level `ae3*` directories. `find ae3* -type l` over all of them returns 2 links, and both are this module's own self-link: one in `ae3.sys.pkg.l2.tgt.xml`, one in its `packages-all` copy. So the finder's known positive sits in its own result.
+- The same walk with `-type d` instead of the link filter reaches 300 directories, bounded to the `resources/lib/` paths of those 83. So the walk covered a populated tree.
+- `packages-all` holds 75 staged projects and exactly 1 symlink, and that link is this one. The project holding it is `ae3.sys.l2.tgt.xml`, so 1 of the 75.
+- `sys-current` holds 27 module directories under its `resources/lib/`, and exactly one nests itself. `sys-release` holds 27 and one, and the staged `ae3-data` holds 19 and one. So no tree read here is free of it.
+- A real-directory self-nesting under any `resources/lib/` path in those 83 occurs twice. `ae3-data`'s level 1 nests its level 2, and its level 2 nests its level 3. The two further starts the walk finds are the two links, which a real-directory test excludes.
+
+So a repair of this shape has one target rather than a family, and pruning one tree alone leaves the loop to restore it.
+
+Three steps make the loop, and each was read at its own line. The build copies the axiom into itself, one level per build.
+
+- `ae3-share/ae3-distro/common/packages-all/ae3.sys.l2.tgt.xml/resources/lib/ae3.l2.xml/ae3.l2.xml` is a symbolic link, mtime `2026-11-06 07:52`, pointing at `/Volumes/workspace/myx/acm-cvs/sys-current/resources/lib/ae3.l2.xml`.
+- `ae3-devel-tools/MAKE-AE3-DISTRO.xml:95` syncs `resources/**` from `packages-all` into `${distro}/common/ae3-data/`.
+- `acm-devel-tools/EXPORT-MAKE-SYS-CURRENT.xml:489` and `:494` sync `${distro}/common/ae3-data/resources` into the axiom's own `resources/`.
+
+An Ant `sync` follows a symbolic link unless it says otherwise, and neither builder sets `followSymlinks`. So the middle step copies the axiom's level 1 into `ae3-data` as a nested folder, and the last step copies that back into the axiom under `lib/ae3.l2.xml/`. Each build therefore carries whatever depth the axiom already had, plus the level it adds.
+
+The dates fit. The axiom's level-1 directory reads `2026-11-12 15:00`, and its level-2 and level-3 directories read `2026-11-18 08:57`, which is a build. `make-ae3-distro.sh:22` copies with `rsync -rltoDCv`, whose `-l` keeps a link as a link, so the middle step's source keeps the shape that causes it.
+
+`git status` in `/Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.xml` reports that project's own link untracked, and it is the same link shape, written in the same eight seconds on 2026-11-06.
+
+Re-measured 2026-11-18 15:18 to 15:36 +0200, which changed five sentences.
+
+- The populating call returns 12 511 entries, not 116 files.
+- The link filter's control was a population, not a known positive. The project's own self-link is the known positive.
+- The 300 is a `-type d` walk, not the link filter's reach.
+- Both real self-nestings start at level 1 of `ae3-data` and at its level 2, not at levels 2 and 3.
+- The `rsync` line is `make-ae3-distro.sh:22`, not `:66`.
+
+## Five arms here require an ae3/xml module that no tree provides (measured 2026-11-18)
+
+Five helper files of the axiom's `resources/lib/ae3.l2.xml/helper/` each carry this pair:
+
+- `MakeDataFormReplyFn.js`
+- `MakeDataTableReplyFn.js`
+- `MakeMessageReplyFn.js`
+- `MakeSelectViewReplyFn.js`
+- `MakeSequenceReplyFn.js`
+
+The second line of the pair differs by file. It calls `makeDataFormReply` in `MakeDataFormReplyFn.js`, `MakeSelectViewReplyFn.js` and `MakeSequenceReplyFn.js`. It calls `makeDataTableReply` and `makeMessageReply` in the two files named for those. All three nesting levels carry all five, so 15 sites.
+
+No `ae3/xml` module exists in any tree read. The axiom's `resources/lib/ae3/` holds `xls.js`, `txt.js`, `pdf.js` and `html.js`, and no `xml.js`. The finder here is `find /Volumes/workspace/myx/ae3*/ae3-packages/*/resources/lib/ae3/<name>.js` over the 83. The four siblings are its control: it returns 1 file for each of `txt`, `xls`, `pdf` and `html`, and 0 for `xml`. No `package.json` in the place names `xml` in `provides`, against 69 `package.json` files found.
+
+The place's own tree dropped these arms deliberately. Commit `a2f5774`, `2026-09-01`, `* XSL->XHTML`, deletes the `case "xml"` pair from `MakeSelectViewReplyFn.js` and its siblings. This project's `HEAD` and working tree each hold one arm, in `MakeMessageReplyFn.js` alone, behind a literal `if(false && ...)`. The axiom holds five at every level. So the axiom is a pre-`a2f5774` generation of this module.
+
+The staged `ae3-data` copy disagrees with itself. Its level 1 holds the current one-arm generation, with `MakeSelectViewReplyFn.js` at md5 `5de289947d9948a6a1b08af54f91ce93`, which is `HEAD`'s. Its own level 2 and level 3 hold the stale five-arm generation.
+
+So a request carrying `___output=xml` into this axiom throws on a missing module. The same request into a tree built from the staged level 1 misses the arm and falls through to the layout path. Neither was exercised. No request was made and no server was started.
+
+Re-measured 2026-11-18 15:18 to 15:36 +0200. The pair's second line is not one call for all five files. The absence claim is now stated with a finder whose four siblings come back found.
+
+## Which leg carries the fix, and what `overwrite` rewrites (measured 2026-11-18)
+
+The flag belongs on the `ae3-data` leg, and the axiom leg's flag alone does nothing. Measured on Ant 1.10.17 at 20:15 to 20:17 +0200, on a three-stage model of this chain: the project tree, `rsync -rltoDC --delete` into `packages-all`, one `sync` into `ae3-data`, then one unflagged `sync` into the axiom. Three rounds per arm, the self-link carried in the project tree.
+
+| Arm | Flag on | Axiom `ae3.l2.xml` entries after rounds 1, 2, 3 |
+|---|---|---|
+| none, the control | — | 2, 3, 4 |
+| `ae3-data` leg | `MAKE-AE3-DISTRO.xml:131` | 1, 1, 1 |
+| axiom leg | `EXPORT-MAKE-SYS-CURRENT.xml:494` | 2, 3, 4 |
+| both legs | both | 1, 1, 1 |
+
+A pre-nested model went from four entries to one in a single flagged round, where the no-flag control on the same pre-nest grew to five. So the flag prunes, and the first build after it lands is enough.
+
+`ae3-data` nests on its own account, which the sections above record only as a copy of the shape. It holds four `ae3.l2.xml` entries today: level 1 at `2026-11-12 15:00`, level 2 at `2026-11-18 08:56`, and levels 3 and 4 at `2026-11-18 17:36`, all real directories. The `:131` flag is what stops that leg.
+
+`overwrite="true"` on the `:489` sync rewrites exactly five files, measured against the live trees.
+
+- The sync's 14 filesets provide 9684 relative paths, and the axiom's `resources/` holds 9672 files.
+- 7952 match in size and mtime, 1715 are byte-identical and differ only in timestamp, and 5 differ in bytes.
+- No destination file is older than its source, and none would be deleted.
+
+The five are `MakeSequenceReplyFn.js`, `MakeDataFormReplyFn.js`, `MakeSelectViewReplyFn.js` and `MakeDataTableReplyFn.js` under `lib/ae3.l2.xml/helper/`, plus `lib/ae3.web/Share.js`. The four arm files are the stale generation this project's `a2f5774` deleted. `Share.js` is a different matter: the axiom's copy is the pre-`12099f7` error body, so that one file's replacement changes what a running server answers. Its record is `/Volumes/workspace/myx/ae3.sys.pkg.i3.web/MAGIC.md`.
+
+The full measurement, with the chain model's arms and the per-path counts, is `/Volumes/workspace/myx/ae3-devel-tools/MAGIC.md`.
+
+## This project test entry opens its output on the desktop (measured 2026-11-18)
+
+`TestXml.java:33` calls `Engine.createProcess( file.getName(), null, file.getParentFile() )` unconditionally. The temp file is made at `:23` and `XmlFileTargetContext` renders into it at `:31`.
+
+On macOS that method's own `:326` arm runs `/usr/bin/open`, so one window opens on the human-owner's desktop per run. No output of the run shows it.
+
+**Do not run this entry as it stands.** Render through a sandbox copy with line 33 removed, or read the written file directly. Change only the sandbox copy.
+
+The file is md5 `167692f05c6376e2b2ffdb4b955c6ce0` in `/Volumes/workspace/myx` and in `/Volumes/ws-2017/myx-work/source/ae3`. This project holds no `EXPORT-ALONE.xml`, so no export descriptor names `TestXml` as a main class.
+
+The cross-cutting measurement, over all five render-target entries, is in `ae3.sys.pkg.l2.tgt.html/MAGIC.md`.
+
+## The axiom's nest is four levels now, one more than the section above records (measured 2026-11-18)
+
+The section above records three levels at 14:19. Re-read at 21:44 +0200, the same path is four real directories deep.
+
+- `find /Volumes/workspace/myx/acm-cvs/sys-current/resources/lib/ae3.l2.xml -maxdepth 6 -name ae3.l2.xml` returns 4 entries. None is a link.
+- `find` with the same bound returns 4 in `/Volumes/workspace/myx/acm-cvs/sys-release` and 4 in `/Volumes/workspace/myx/ae3-share/ae3-distro/common/ae3-data`.
+- Mtimes in `sys-current`: level 1 `2026-11-12 15:00`, level 2 `2026-11-18 08:57`, levels 3 and 4 `2026-11-18 17:36`.
+- Each level holds 5 entries, and the fourth holds 4. Level 1's `helper/` holds 21 files and level 4's holds 20.
+
+So the nest grew by one level between those two readings, and nothing in either builder was changed to stop it. `followsymlinks` occurs 0 times in `/Volumes/workspace/myx/ae3-devel-tools/MAKE-AE3-DISTRO.xml`, counted at 21:29 +0200, where `includes=` occurs 51 times as the control. The fix and its two placements are `task-20261118T1540Z-ae3-builders-copy-the-link`.
+
+The source of the growth is the project's own untracked self-link. `git -C /Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.xml status --short` reports `ae3-packages/ae3.sys.l2.tgt.xml/resources/lib/ae3.l2.xml/ae3.l2.xml` as untracked, and `readlink` on it gives `/Volumes/workspace/myx/acm-cvs/sys-current/resources/lib/ae3.l2.xml`. The tracked file in the same folder, `helper/MakeSequenceReplyFn.js`, appears in `git ls-files` as its control.
+
+## An untracked probe folder under this project's skin reaches the next build (measured 2026-11-24)
+
+
+`/Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.xml/ae3-packages/ae3.sys.l2.tgt.xml/resources/skin/skin-standard-xml/test/` holds three probe files, and git tracks none of them.
+
+- `band-shape-probe.js`, 2060 bytes, mtime `2026-11-24 02:43`.
+- `check-bands.py`, 15964 bytes, mtime `2026-11-24 02:43`.
+- `wk-paint.swift`, 3296 bytes, mtime `2026-11-21 16:34`.
+
+`git ls-files | grep -c 'skin-standard-xml/test'` returns 0, where `git ls-files | grep -c skin-standard-xml` returns 30 as the control. `git status --short` lists the folder as `??`.
+
+Both builders copy folders, never the tracked set, so the folder travels to the axiom at the next build.
+
+- `make-ae3-distro.sh:13` lists sources with `find "$SRC_PATH" -maxdepth 2 -name ae3-packages`, and `:22` rsyncs them into `packages-all/` with `--delete`.
+- `MAKE-AE3-DISTRO.xml:131` syncs this project's `resources/**` into `ae3-data/`.
+- `EXPORT-MAKE-SYS-CURRENT.xml:494` syncs `ae3-data/resources` into `acm-cvs/sys-current/resources`.
+
+Measured twice on 2026-11-24 between 18:45 and 18:54 +0200.
+
+- `rsync -rltoDC --dry-run --itemize-changes` lists all three files. The same run drops `obj.o` and `core`, so its exclude list reads and still passes `.js`, `.py` and `.swift`.
+- A scratch replication of `:131` and `:494` under Ant 1.10.17 carried all three into the final stage. The tracked `show.xsl.tpl` travelled in the same run as the positive control, and removing the folder left that file alone.
+
+It has not shipped yet. `ls -d /Volumes/workspace/myx/acm-cvs/sys-current/resources/skin/skin-standard-xml/test` finds nothing, and `find` for `*.py` and `*.swift` under `acm-cvs/sys-current/resources` and `ae3-share/ae3-distro/common/ae3-data/resources` returns 0 entries.
+
+A `test/` folder under a skin is not wrong by itself. `/Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.dhtml/ae3-packages/ae3.sys.l2.tgt.dhtml/resources/skin/skin-jsclient/test` is tracked, 39 files, and it sits in the axiom. This one is untracked and holds probe scripts.
+
+How much of the place this reaches: four untracked entries sit under any `ae3-packages/` folder in the place, and all four are in this project, the three probe files and the self-link beside them. `git status --porcelain --untracked-files=all` was read in each of the 34 `ae3*` projects that have a `.git`. That sweep cannot answer for the other 49, which hold no `.git`, so no instrument here tells tracked from untracked in them. `ae3.test` and `ae3.system` are among those 49.
+
+Two routes remove this folder, and which one is the owning member's call: delete the three files, or keep the probes outside `ae3-packages/`. `keeper-ae3` recorded the finding and left the files in place, having written none of them. `inquiry-20261124T1649Z-skin-probe-folder-will-ship` carries the question to `magic-coordinator`.
+
+Changed since 2026-11-25 12:33 +0200: the route was chosen and taken. The three files are now in `/Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.xml/test/skin-standard-xml/`, outside every `ae3-packages` folder, and the `## The three probes now sit outside the shipping path` section below carries the before-and-after count.
+
+## The whole build command, and what the publish stage does not do (measured 2026-11-24)
+
+The build that carries a template change into an axiom and into the distro stage is one command, run from the legacy tools folder:
+
+```
+cd /Volumes/workspace/myx/ae3-devel-tools
+ant -f /Volumes/workspace/myx/acm-devel-tools/EXPORT-MAKE-SYS-CURRENT.xml
+```
+
+It writes four trees, in this order: `ae3-share/ae3-distro/common/packages-all` (via `make-ae3-distro.sh:22`), `ae3-share/ae3-distro/common/ae3-data` (`MAKE-AE3-DISTRO.xml:131`), `acm-cvs/sys-current` (`EXPORT-MAKE-SYS-CURRENT.xml:489`), and the publish stage `ae3-local-protected/resources/skin/skin-check-things/$files/distro/ae3` (`EXPORT-MAKE-SYS-CURRENT.xml:167`). It does not touch `acm-cvs/sys-release`.
+
+- The publish stage is a folder on this machine. No builder in either file carries it further: `grep -c git` is 0 in all three builder files, and `EXPORT-MAKE-SPREAD.xml`, the only named carrier, exists nowhere on disk. So a host running `bin/upgrade` from `https://myx.co.nz/distro/ae3/` reads whatever that URL last held, not this build.
+- The devel workspace has its own twin builders, `util.repository-ae3/builders/source-process/2201-ae3-packages.sh` and `2901-make-ae3-share.sh`. `2901` writes into `$MMDAPP/output/ae3-share/ae3-distro/common`, then copies `/Volumes/workspace/myx/ae3-share/ae3-distro/common/` over it. So the legacy build above is the source of truth for both, and a devel-side run republishes the legacy output rather than rebuilding it.
+- Put the exclusions in place before the build and take them out after. A folder moved out of `ae3-packages/` is absent from all four trees; restoring it puts the next build back where it started.
+
+## The three probes now sit outside the shipping path (measured 2026-11-25)
+
+`/Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.xml/test/skin-standard-xml/` holds `band-shape-probe.js`, `check-bands.py` and `wk-paint.swift`. They were moved there at 12:33 +0200 on `magic-coordinator`'s route in `inquiry-20261124T1940Z-move-the-three-probes-out`, and the folder they left was removed as empty.
+
+- Each file's md5 is unchanged by the move: `2dcd4673f0fbea4b0a06b92e3a1ef349`, `9e64b43af7634039bc376a239a471903` and `8fe6ea1b2ed127756cc551d52feef1cc`.
+- `git status --porcelain --untracked-files=all` lists them under `test/skin-standard-xml/`, where it listed them under `ae3-packages/.../test/` before.
+- `test/` is outside every `ae3-packages` folder, so `make-ae3-distro.sh:13`'s `find "$SRC_PATH" -maxdepth 2 -name ae3-packages` never reaches it. No `fileset` in `MAKE-AE3-DISTRO.xml` names a project `test/` folder, and the 94 entries resolve to `bin/`, `ae3-packages/`, `packages-all/` and `common/` paths alone.
+
+The measurement is an A/B on one command, same argv and same scope, before and after the move: `rsync -rltoDC --dry-run --itemize-changes --delete --chmod=ug+rw --omit-dir-times <project>/ae3-packages/ <target>/`.
+
+- Before, at 12:24: 85 itemized lines, the three probes listed at `:70` to `:72`.
+- After, at 12:39: 81 itemized lines, 0 lines naming any of the three.
+- `resources/skin/skin-standard-xml/show.xsl.tpl` is the positive control and travels in both runs, at `:40` each time, so the exclude list passes the three extensions without hiding the file beside them.
+- The same grep over `$P/test/` still finds all three, so the instrument reads when the strings are present.
+
+The wider bound, after the move only: the builder's whole source list is 56 `ae3-packages` folders, and the same dry run over all 56 itemizes 7017 lines with 0 naming the three. The before-figure is the single project's 85, so that pair is not itself an A/B on the whole place.
+
+The earlier section records the tree as it stood at 18:45 on 2026-11-24, when the three travelled; this one records where they are now.
+
+## The four data-view reducers left this skin for the format modules, changed 2026-11-25
+
+The four `ReduceDataViewGrid*Fn.js` files are gone from `ae3-packages/ae3.sys.l2.tgt.xml/resources/lib/ae3.l2.xml/helper/`, and each now lives in its own format module.
+
+- `ae3/xls`, `ae3/txt`, `ae3/pdf` and `ae3/html` each export it as `reduceDataViewGrid`.
+- `MakeDataViewReplyFn.js` keeps its four `___output` arms and requires each reducer inside its own arm, not at the top of the file. A top-of-file require of `ae3/xls` would load jxl on every skin load, which is the coupling `ae3.sys.pkg.l2.tgt.xls/CLAUDE.md` records the module avoiding.
+- The three modules that answer their own `makeDataViewReply` are `xls.js`, `txt.js` and `pdf.js`. `html.js` exports the reducer alone, since no helper asks it for a reply.
+- The three `require("ae3/...").makeDataViewReply` call sites in `MakeSelectViewReplyFn.js`, `MakeSequenceReplyFn.js` and `MakeDataFormReplyFn.js` were left unchanged, and the member they ask for now exists.
+
+The section above, "The three live `ae3/txt` call sites ask for a member it does not export", states the gap as it stood. This change closes it by `magic-coordinator`'s Option B ruling of 2026-11-25 13:20 +0200 on `task-20261124T1826Z-build-per-module-dataviewreply`.
+
+## The served name comes from the layout on the txt leg and from the walk's own request on the xls and pdf legs (measured 2026-11-25)
+
+`makeDataViewReply` is exported by `txt.js`, `pdf.js` and `xls.js`, and the three do not name their download by one rule.
+
+- `txt.js:88` to `:96` reads `const name = layout.name || 'data-view'` and passes `name + ".txt"` to `ae3.Reply.binary`. Run under JavaScriptCore against the file as it stands, a select-view named `hosts` served `hosts.txt`, the same layout unnamed served `data-view.txt`, and a data-form named `hosts` served `hosts.txt`, each `final true` with one reply built. The control, a stub reading none of its fourth argument, answered `undefined`, so the readings come from the file and not from the stub.
+- `pdf.js:8` to `:13` and `xls.js:11` to `:16` build their reply from a `SimpleServeRequest` whose resource identifier is `/document.pdf` and `/document.xls`. `makeDataViewReply` returns that reply unchanged, so the download carries the walk's name whatever `layout.name` says.
+
+So a layout named `hosts` downloads as `hosts.txt`, `document.pdf` and `document.xls`. Serving `hosts.xls` needs the module to read `getBinary()` off the walk's reply and build its own through `ae3.Reply.binary`. The xls leg was measured able to do that on 2026-11-25; the pdf leg is unmeasured, because `PdfTargetReplyContext` needs `org.bouncycastle.tsp.TimeStampToken` and no jar in this tree carries it.
+
+Two readings, no request: no `.txt`, `.xls` or `.pdf` download was asked of a live server, and the reduction-to-bytes walk was exercised in a script, not by a booted module. The runnable probe is `naming-probe.sh`, beside the earlier `byte-path-probe.sh`.
+
+## The bare `name` in `ae3/txt` now throws on the live call path, and it is measured rather than read (2026-11-25)
+
+Superseded, one section below, by `The bare `name` in `ae3/txt` throws in JavaScriptCore, and AE3's own engine is unmeasured (2026-11-25)`. This heading overstates its own case: the run was a script, not a request, and JavaScriptCore is not AE3's engine. The section below carries the measurement and its bound.
+
+## The bare `name` in `ae3/txt` throws in JavaScriptCore, and AE3's own engine is unmeasured (2026-11-25)
+
+The section above, `ae3/txt and ae3/csv read a bare name that no function declares (measured 2026-11-10)`, closes with "This is a reading, not a run." It is measured now, in two engines, and the two disagree.
+
+`/Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.text/ae3-packages/ae3.sys.l2.tgt.text/resources/lib/ae3/txt.js` is 105 lines, md5 `5aad2141247fe09f0c94b2befe0bf39d`. Its reads of `name` are at `:15` in `makeDataTableMessage` and `:24` in `makeDataTableReply`, and it declares `name` only inside `makeDataViewReply` at `:89`. `csv.js:73` declares it inside `makeDataTableText`, and its own reads at `:160`, `:161` and `:170` sit below that function.
+
+- **AE3's own engine reads it as `undefined`.** Measured at 16:05 +0200 on 2026-11-25 through the engine's compiler in JDK 25.0.2: `typeof name` is `undefined` and `name + '.txt'` is `undefined.txt`. The controls are `typeof Format` and `typeof FormatAPI` answering `object`, and the global table is five names at `ThreadBootAE3.java:372` to `:378`. The full record is in `/Volumes/workspace/myx/ae3.sys/MAGIC.md`.
+- **A standard engine throws.** The same two functions, lifted out and run under JavaScriptCore, each threw `ReferenceError: Can't find variable: name`. A bare read of `name` in the same scope threw the same error as the control, so the harness answers the file and not itself.
+
+AE3's own engine decides, so the defect is a wrong download name and not a failed request: `?___output=txt` on a data-table layout would serve `undefined.txt`. That is still a defect, and `MakeDataTableReplyFn.js:50` is a live call site, so it is one request away. Only the failure mode changed.
+
+The 2026-11-25 per-module change did not touch the older function, and its own `makeDataViewReply` declares its `name` and is unaffected. Repairing it is a code edit in this project, outside the scope of the build that closed `task-20261124T1826Z-build-per-module-dataviewreply`.
+
+## The bare `name` in `ae3/txt` serves `undefined.txt` in AE3's engine and throws in a standard one (measured 2026-11-25)
+
+The section above, `ae3/txt and ae3/csv read a bare name that no function declares (measured 2026-11-10)`, closes with "This is a reading, not a run." It is measured now, in two engines, and the two disagree.
+
+`/Volumes/workspace/myx/ae3.sys.pkg.l2.tgt.text/ae3-packages/ae3.sys.l2.tgt.text/resources/lib/ae3/txt.js` is 105 lines, md5 `5aad2141247fe09f0c94b2befe0bf39d`. Its reads of `name` are at `:15` in `makeDataTableMessage` and `:24` in `makeDataTableReply`, and it declares `name` only inside `makeDataViewReply` at `:89`. `csv.js:73` declares it inside `makeDataTableText`, and its own reads at `:160`, `:161` and `:170` sit below that function.
+
+- **AE3's own engine reads it as `undefined`.** Measured at 16:05 +0200 through the engine's compiler in JDK 25.0.2: `typeof name` is `undefined`, and `name + '.txt'` is `undefined.txt`. The controls are `typeof Format` and `typeof FormatAPI` answering `object`, and the global table is five names at `ThreadBootAE3.java:372` to `:378`. The full record is in `/Volumes/workspace/myx/ae3.sys/MAGIC.md`.
+- **A standard engine throws.** The same two functions, lifted out and run under JavaScriptCore, each threw `ReferenceError: Can't find variable: name`. A bare read of `name` in the same scope threw the same error as the control, so the harness answers the file and not itself.
+
+AE3's own engine decides, so the defect is a wrong download name and not a failed request: `?___output=txt` on a data-table layout would serve `undefined.txt`. That is still a defect, and `MakeDataTableReplyFn.js:50` is a live call site, so it is one request away. Only the failure mode changed.
+
+The 2026-11-25 per-module change did not touch the older function, and its own `makeDataViewReply` declares its `name` and is unaffected. Repairing it is a code edit in this project, outside the scope of the build that closed `task-20261124T1826Z-build-per-module-dataviewreply`.
