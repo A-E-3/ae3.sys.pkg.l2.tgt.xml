@@ -200,10 +200,19 @@ def run_cases(engine, show, style, cache):
         # The stylesheet under test replaces the page's own, so the render reads
         # this file and not whatever a host serves today. A case's text size is
         # set after it, because the theme declares the size these three carry.
+        #
+        # Each block is its own <style> element, and each names its own arm. One
+        # element holding both lets the sheet under test swallow the size block:
+        # a sheet ending in an unopened comment close makes the engine discard
+        # the next rule, so the case then reads the size it never set.
         styleBlocks = [css_text]
         if pagePt:
             styleBlocks.append("body, html, td { font-size: %dpt; }" % pagePt)
-        html = html.replace("</head>", "<style>\n%s\n</style>\n</head>" % "\n".join(styleBlocks), 1)
+        armTags = []
+        for index, block in enumerate(styleBlocks):
+            arm = "sheet" if index == 0 else "text"
+            armTags.append('<style data-arm="%s">\n%s\n</style>\n' % (arm, block))
+        html = html.replace("</head>", "".join(armTags) + "</head>", 1)
         page = os.path.join(cache, "page.html")
         with open(page, "w", encoding="utf-8") as handle:
             handle.write(html)
@@ -211,8 +220,17 @@ def run_cases(engine, show, style, cache):
         if reading is None:
             return rows, bad + 1
         verdict, note = verdict_of(reading)
+        if pagePt:
+            note = "%s; size won by %s" % (note, winner_text(reading))
         rows += 1
-        bad += 0 if verdict == expected else 1
+        as_expected = verdict == expected
+        if pagePt and as_expected and not size_arrived(reading, pagePt):
+            # A case that reads the right shape for a size it never set proves
+            # nothing. The guard is a fault of the reading, so it reads red.
+            as_expected = False
+            verdict = "red"
+            note = "the case's own text size never applied; %s won" % winner_text(reading)
+        bad += 0 if as_expected else 1
         print("%-46s %-12s %s" % (label, verdict, note))
 
     for label, html, expected in CONTROLS:
@@ -257,6 +275,34 @@ def read_case(engine, page):
     print("ERROR: the engine returned no reading")
     print((run.stdout + run.stderr).strip()[:400])
     return None
+
+
+def winner_text(reading):
+    """The declaration the engine applied, in the words a reader can act on."""
+    cascade = reading.get("cascade") or {}
+    winner = cascade.get("winner")
+    if not winner:
+        return "no matching font-size declaration"
+    return "%s -> %s (from %s)" % (winner["selector"], winner["value"], winner["from"])
+
+
+def size_arrived(reading, page_pt):
+    """Did the case's own text size win, rather than merely fail to be noticed?
+
+    A case whose size block never became a rule reads green on a sheet that
+    drops it, which is the fault this arm exists to catch. The winner must be
+    the block's own declaration, and the computed size must match it.
+    """
+    cascade = reading.get("cascade") or {}
+    winner = cascade.get("winner")
+    arms = cascade.get("arms") or {}
+    if not winner or winner.get("from") != "arm:text":
+        return False
+    if winner.get("value") != "%dpt" % page_pt:
+        return False
+    if not arms.get("text", {}).get("parsed", False):
+        return False
+    return True
 
 
 def verdict_of(reading):
